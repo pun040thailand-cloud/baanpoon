@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>บ้านไทย 3D</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #1a0a00; overflow: hidden; font-family: 'Sarabun', sans-serif; }
+  #canvas-container { width: 100vw; height: 100vh; }
+  canvas { display: block; }
+
+  /* HUD */
+  #hud {
+    position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+    background: rgba(20,10,0,0.75); border: 1px solid #c8960c;
+    color: #f5d87a; padding: 8px 20px; border-radius: 30px;
+    font-size: 13px; letter-spacing: 1px; pointer-events: none;
+    backdrop-filter: blur(6px);
+  }
+
+  /* Crosshair */
+  #crosshair {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    pointer-events: none; color: rgba(245,216,122,0.7); font-size: 20px;
+  }
+
+  /* Upload Panel */
+  #panel-toggle {
+    position: fixed; bottom: 30px; right: 30px;
+    background: linear-gradient(135deg, #c8960c, #8b5e0a);
+    border: none; color: #fff; padding: 12px 18px; border-radius: 12px;
+    cursor: pointer; font-size: 13px; letter-spacing: 1px;
+    box-shadow: 0 4px 20px rgba(200,150,12,0.5);
+    transition: all 0.3s; z-index: 100;
+  }
+  #panel-toggle:hover { transform: scale(1.05); box-shadow: 0 6px 30px rgba(200,150,12,0.7); }
+
+  #upload-panel {
+    position: fixed; bottom: 90px; right: 30px; width: 300px;
+    background: rgba(20,10,0,0.92); border: 1px solid #c8960c;
+    border-radius: 16px; padding: 20px; z-index: 100;
+    backdrop-filter: blur(12px);
+    transform: translateY(20px) scale(0.95); opacity: 0;
+    transition: all 0.3s ease; pointer-events: none;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+  }
+  #upload-panel.open {
+    transform: translateY(0) scale(1); opacity: 1; pointer-events: all;
+  }
+  #upload-panel h3 {
+    color: #f5d87a; font-size: 15px; margin-bottom: 14px;
+    border-bottom: 1px solid #c8960c44; padding-bottom: 10px;
+  }
+
+  .surface-btn {
+    display: block; width: 100%; margin-bottom: 8px;
+    background: rgba(200,150,12,0.15); border: 1px solid #c8960c66;
+    color: #f5d87a; padding: 9px 14px; border-radius: 8px;
+    cursor: pointer; font-size: 12px; text-align: left;
+    transition: all 0.2s;
+  }
+  .surface-btn:hover { background: rgba(200,150,12,0.3); border-color: #c8960c; }
+  .surface-btn.selected { background: rgba(200,150,12,0.4); border-color: #f5d87a; }
+
+  #file-input { display: none; }
+
+  .upload-drop {
+    border: 2px dashed #c8960c66; border-radius: 10px;
+    padding: 16px; text-align: center; color: #c8960c;
+    font-size: 12px; cursor: pointer; margin-top: 10px;
+    transition: all 0.2s;
+  }
+  .upload-drop:hover { border-color: #f5d87a; color: #f5d87a; background: rgba(200,150,12,0.1); }
+
+  #status-msg {
+    color: #a8d88a; font-size: 11px; margin-top: 8px;
+    text-align: center; min-height: 16px;
+  }
+
+  /* Minimap */
+  #minimap {
+    position: fixed; bottom: 30px; left: 30px;
+    width: 120px; height: 120px;
+    background: rgba(20,10,0,0.8); border: 1px solid #c8960c44;
+    border-radius: 10px; overflow: hidden;
+  }
+  #minimap canvas { width: 100%; height: 100%; }
+
+  #controls-hint {
+    position: fixed; top: 60px; left: 20px;
+    color: rgba(245,216,122,0.5); font-size: 11px; line-height: 1.8;
+    pointer-events: none;
+  }
+</style>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<div id="canvas-container"></div>
+<div id="crosshair">+</div>
+<div id="hud">🏠 บ้านไทย — คลิกเพื่อควบคุม | WASD เดิน | เมาส์หมุนมุมมอง</div>
+<div id="controls-hint">W/↑ เดินหน้า<br>S/↓ ถอยหลัง<br>A/← เลี้ยวซ้าย<br>D/→ เลี้ยวขวา</div>
+
+<button id="panel-toggle" onclick="togglePanel()">🖼 อัปโหลดรูปภาพ</button>
+
+<div id="upload-panel">
+  <h3>🎨 วางรูปบนพื้นผิว</h3>
+  <p style="color:#c8960c;font-size:11px;margin-bottom:12px;">เลือกพื้นผิวที่ต้องการวางรูป:</p>
+  <button class="surface-btn selected" id="btn-wall-n" onclick="selectSurface('wall_north')">🧱 ผนังด้านหน้า</button>
+  <button class="surface-btn" id="btn-wall-e" onclick="selectSurface('wall_east')">🧱 ผนังด้านขวา</button>
+  <button class="surface-btn" id="btn-wall-w" onclick="selectSurface('wall_west')">🧱 ผนังด้านซ้าย</button>
+  <button class="surface-btn" id="btn-floor" onclick="selectSurface('floor')">🪵 พื้น</button>
+  <button class="surface-btn" id="btn-altar" onclick="selectSurface('altar')">🪔 หิ้งพระ</button>
+
+  <div class="upload-drop" onclick="document.getElementById('file-input').click()">
+    📷 คลิกหรือลากไฟล์รูปมาวางที่นี่<br>
+    <span style="font-size:10px;opacity:0.6">PNG, JPG, WEBP</span>
+  </div>
+  <input type="file" id="file-input" accept="image/*" onchange="handleFileUpload(event)">
+  <div id="status-msg"></div>
+</div>
+
+<div id="minimap"><canvas id="minimap-canvas" width="120" height="120"></canvas></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ─────────────────────────────────────────────
+// SCENE SETUP
+// ─────────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a0a00);
+scene.fog = new THREE.Fog(0x1a0a00, 15, 40);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 100);
+camera.position.set(0, 1.7, 3);
+
+// ─────────────────────────────────────────────
+// CANVAS TEXTURE HELPERS
+// ─────────────────────────────────────────────
+function makeCanvasTexture(w, h, drawFn) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  drawFn(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.needsUpdate = true;
+  return t;
+}
+
+// Teak wood floor texture
+function makeWoodTexture() {
+  return makeCanvasTexture(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#7b4a1e';
+    ctx.fillRect(0,0,w,h);
+    for(let i=0;i<20;i++){
+      const x=Math.random()*w, y=0;
+      ctx.strokeStyle=`rgba(${50+Math.random()*30},${20+Math.random()*20},0,0.35)`;
+      ctx.lineWidth=2+Math.random()*3;
+      ctx.beginPath(); ctx.moveTo(x,0);
+      let cx=x; for(let yy=0;yy<h;yy+=8){cx+=Math.random()*4-2; ctx.lineTo(cx,yy);}
+      ctx.stroke();
+    }
+    // planks
+    for(let y=0;y<h;y+=64){
+      ctx.strokeStyle='rgba(0,0,0,0.25)'; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke();
+    }
+    // sheen
+    const g=ctx.createLinearGradient(0,0,w,h);
+    g.addColorStop(0,'rgba(255,220,120,0.08)');
+    g.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+  });
+}
+
+// Thai-style stucco wall
+function makeWallTexture(tint='#f5e6c8') {
+  return makeCanvasTexture(512,512,(ctx,w,h)=>{
+    ctx.fillStyle=tint; ctx.fillRect(0,0,w,h);
+    // noise
+    for(let i=0;i<8000;i++){
+      const x=Math.random()*w, y=Math.random()*h;
+      const a=Math.random()*0.07;
+      ctx.fillStyle=`rgba(0,0,0,${a})`;
+      ctx.fillRect(x,y,2,2);
+    }
+    // subtle plaster lines
+    ctx.strokeStyle='rgba(180,150,80,0.2)'; ctx.lineWidth=1;
+    for(let x=0;x<w;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();}
+    for(let y=0;y<h;y+=48){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+    // Thai lotus border pattern
+    ctx.strokeStyle='rgba(200,150,12,0.35)'; ctx.lineWidth=2;
+    for(let x=0;x<w;x+=48){
+      for(let y=0;y<h;y+=48){
+        ctx.beginPath();
+        ctx.arc(x,y,8,0,Math.PI*2); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x-6,y); ctx.lineTo(x,y-10); ctx.lineTo(x+6,y);
+        ctx.lineTo(x,y+10); ctx.closePath(); ctx.stroke();
+      }
+    }
+  });
+}
+
+// Roof tile texture
+function makeRoofTexture() {
+  return makeCanvasTexture(512,256,(ctx,w,h)=>{
+    ctx.fillStyle='#8b1a1a'; ctx.fillRect(0,0,w,h);
+    const tileW=48, tileH=32;
+    for(let row=0;row<h/tileH+1;row++){
+      for(let col=0;col<w/tileW+1;col++){
+        const ox=(row%2)*tileW/2;
+        const x=col*tileW-ox, y=row*tileH;
+        ctx.fillStyle=`hsl(${0+Math.random()*10},${50+Math.random()*10}%,${28+Math.random()*8}%)`;
+        ctx.fillRect(x+1,y+1,tileW-2,tileH-2);
+        const g=ctx.createLinearGradient(x,y,x,y+tileH);
+        g.addColorStop(0,'rgba(255,200,100,0.12)');
+        g.addColorStop(1,'rgba(0,0,0,0.2)');
+        ctx.fillStyle=g; ctx.fillRect(x+1,y+1,tileW-2,tileH-2);
+      }
+    }
+  });
+}
+
+// Gold decorative texture
+function makeGoldTexture() {
+  return makeCanvasTexture(256,256,(ctx,w,h)=>{
+    const g=ctx.createLinearGradient(0,0,w,h);
+    g.addColorStop(0,'#f5d87a'); g.addColorStop(0.5,'#c8960c'); g.addColorStop(1,'#8b5e0a');
+    ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle='rgba(255,255,200,0.4)'; ctx.lineWidth=1.5;
+    for(let i=0;i<8;i++){
+      const y=i*32;
+      ctx.beginPath(); ctx.moveTo(0,y);
+      for(let x=0;x<w;x+=16){ctx.lineTo(x+8,y-6); ctx.lineTo(x+16,y);}
+      ctx.stroke();
+    }
+  });
+}
+
+// Sky texture
+function makeSkyTexture() {
+  return makeCanvasTexture(512,512,(ctx,w,h)=>{
+    const g=ctx.createLinearGradient(0,0,0,h);
+    g.addColorStop(0,'#0d1a2e'); g.addColorStop(0.4,'#1a3a5c'); g.addColorStop(1,'#4a2c1a');
+    ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+    // stars
+    for(let i=0;i<200;i++){
+      const x=Math.random()*w, y=Math.random()*h*0.6;
+      const r=Math.random()*1.5;
+      ctx.fillStyle=`rgba(255,255,200,${0.3+Math.random()*0.7})`;
+      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
+    }
+  });
+}
+
+// Altar cloth texture
+function makeAltarTexture() {
+  return makeCanvasTexture(256,128,(ctx,w,h)=>{
+    ctx.fillStyle='#c8960c'; ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle='rgba(255,255,200,0.6)'; ctx.lineWidth=2;
+    for(let i=0;i<5;i++){
+      ctx.beginPath(); ctx.rect(i*4,i*4,w-i*8,h-i*8); ctx.stroke();
+    }
+    // Thai ornament
+    ctx.fillStyle='rgba(255,255,200,0.3)';
+    for(let x=16;x<w;x+=32){
+      ctx.beginPath(); ctx.moveTo(x,8); ctx.lineTo(x+8,h/2); ctx.lineTo(x,h-8); ctx.lineTo(x-8,h/2); ctx.closePath(); ctx.fill();
+    }
+  });
+}
+
+// ─────────────────────────────────────────────
+// MATERIALS
+// ─────────────────────────────────────────────
+const woodMat  = new THREE.MeshLambertMaterial({ map: makeWoodTexture() });
+const wallMat  = new THREE.MeshLambertMaterial({ map: makeWallTexture('#f0d9a8') });
+const wallMat2 = new THREE.MeshLambertMaterial({ map: makeWallTexture('#e8cfa0') });
+const roofMat  = new THREE.MeshLambertMaterial({ map: makeRoofTexture() });
+const goldMat  = new THREE.MeshLambertMaterial({ map: makeGoldTexture() });
+const ceilingMat = new THREE.MeshLambertMaterial({ map: makeWallTexture('#d4b87a'), side: THREE.BackSide });
+const skyMat   = new THREE.MeshBasicMaterial({ map: makeSkyTexture(), side: THREE.BackSide });
+
+// Named surfaces for uploading
+const surfaceMaterials = {};
+
+// ─────────────────────────────────────────────
+// BUILD THAI HOUSE
+// ─────────────────────────────────────────────
+const ROOM_W=10, ROOM_H=4, ROOM_D=12;
+
+// Sky dome
+const skyGeo = new THREE.SphereGeometry(45,16,16);
+scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+// Floor
+const floorMat = new THREE.MeshLambertMaterial({ map: makeWoodTexture() });
+surfaceMaterials['floor'] = floorMat;
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W,ROOM_D), floorMat);
+floor.rotation.x=-Math.PI/2; floor.receiveShadow=true;
+scene.add(floor);
+
+// Ceiling
+const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W,ROOM_D), ceilingMat);
+ceiling.rotation.x=Math.PI/2; ceiling.position.y=ROOM_H;
+scene.add(ceiling);
+
+// Walls
+function makeWall(w,h,mat,px,py,pz,ry=0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w,h), mat);
+  m.position.set(px,py,pz); m.rotation.y=ry;
+  m.receiveShadow=true; m.castShadow=true;
+  scene.add(m); return m;
+}
+
+// North wall (front/back)
+const wallNorthMat = new THREE.MeshLambertMaterial({ map: makeWallTexture('#f0d9a8') });
+surfaceMaterials['wall_north'] = wallNorthMat;
+makeWall(ROOM_W, ROOM_H, wallNorthMat, 0, ROOM_H/2, -ROOM_D/2);
+
+// South wall (with door opening)
+makeWall(3, ROOM_H, wallMat, -3.5, ROOM_H/2, ROOM_D/2, Math.PI);
+makeWall(3, ROOM_H, wallMat, 3.5, ROOM_H/2, ROOM_D/2, Math.PI);
+makeWall(ROOM_W, ROOM_H-2.5, wallMat, 0, ROOM_H-0.75, ROOM_D/2, Math.PI);
+
+// East wall
+const wallEastMat = new THREE.MeshLambertMaterial({ map: makeWallTexture('#e8cfa0') });
+surfaceMaterials['wall_east'] = wallEastMat;
+makeWall(ROOM_D, ROOM_H, wallEastMat, ROOM_W/2, ROOM_H/2, 0, -Math.PI/2);
+
+// West wall
+const wallWestMat = new THREE.MeshLambertMaterial({ map: makeWallTexture('#ecdbb0') });
+surfaceMaterials['wall_west'] = wallWestMat;
+makeWall(ROOM_D, ROOM_H, wallWestMat, -ROOM_W/2, ROOM_H/2, 0, Math.PI/2);
+
+// ─── ROOF (hip roof Thai style) ───
+function makeRoofSegment(w,h,d,px,py,pz,rx=0,ry=0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w,d), roofMat);
+  m.position.set(px,py,pz); m.rotation.x=rx; m.rotation.y=ry;
+  m.castShadow=true; scene.add(m);
+}
+// Main roof panels
+makeRoofSegment(ROOM_W+2, 8, 1, 0, ROOM_H+1.5, 0, -0.45); // left slope
+makeRoofSegment(ROOM_W+2, 8, 1, 0, ROOM_H+1.5, 0, Math.PI+0.45); // right slope
+// Ridge
+const ridgeGeo = new THREE.BoxGeometry(ROOM_W+2, 0.25, 0.4);
+const ridge = new THREE.Mesh(ridgeGeo, goldMat);
+ridge.position.set(0, ROOM_H+2.5, 0); scene.add(ridge);
+
+// Roof eaves
+function addEave(px,pz,ry) {
+  const eave = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W+1.5,0.15,1.2), roofMat);
+  eave.position.set(px,ROOM_H+0.1,pz); eave.rotation.y=ry; scene.add(eave);
+}
+addEave(0,-ROOM_D/2-0.2,0); addEave(0,ROOM_D/2+0.2,0);
+
+// ─── COLUMNS ───
+function addColumn(x,z) {
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.15,ROOM_H,8), woodMat);
+  col.position.set(x,ROOM_H/2,z); col.castShadow=true; scene.add(col);
+  // capital
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.35,0.2,0.35), goldMat);
+  cap.position.set(x,ROOM_H-0.05,z); scene.add(cap);
+  // base
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.35,0.15,0.35), goldMat);
+  base.position.set(x,0.07,z); scene.add(base);
+}
+addColumn(-4.5,-5); addColumn(4.5,-5);
+addColumn(-4.5,0); addColumn(4.5,0);
+addColumn(-4.5,5); addColumn(4.5,5);
+
+// ─── ALTAR / หิ้งพระ ───
+const altarBase = new THREE.Mesh(new THREE.BoxGeometry(2.5,0.8,0.6), woodMat);
+altarBase.position.set(0,1.5,-ROOM_D/2+0.4); scene.add(altarBase);
+const altarTop = new THREE.Mesh(new THREE.BoxGeometry(2.8,0.1,0.7), goldMat);
+altarTop.position.set(0,1.95,-ROOM_D/2+0.4); scene.add(altarTop);
+// Altar face
+const altarFaceMat = new THREE.MeshLambertMaterial({ map: makeAltarTexture() });
+surfaceMaterials['altar'] = altarFaceMat;
+const altarFace = new THREE.Mesh(new THREE.PlaneGeometry(2.4,0.75), altarFaceMat);
+altarFace.position.set(0,1.52,-ROOM_D/2+0.71); scene.add(altarFace);
+
+// Buddha figure (simplified)
+function makeStupa(x,y,z,scale=1){
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.06*scale,0.1*scale,0.25*scale,6), goldMat);
+  body.position.set(x,y+0.12*scale,z); scene.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.07*scale,8,8), goldMat);
+  head.position.set(x,y+0.3*scale,z); scene.add(head);
+  const topknot = new THREE.Mesh(new THREE.ConeGeometry(0.03*scale,0.1*scale,6), goldMat);
+  topknot.position.set(x,y+0.4*scale,z); scene.add(topknot);
+}
+makeStupa(-0.6,1.95,-ROOM_D/2+0.4,1.2);
+makeStupa(0,1.95,-ROOM_D/2+0.4,1.6);
+makeStupa(0.6,1.95,-ROOM_D/2+0.4,1.2);
+
+// Candle flames
+function addCandle(x,z){
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.3,6), new THREE.MeshLambertMaterial({color:0xf0e0b0}));
+  stick.position.set(x,2.1,z); scene.add(stick);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.04,0.12,6), new THREE.MeshBasicMaterial({color:0xffaa00}));
+  flame.position.set(x,2.32,z); scene.add(flame);
+}
+addCandle(-1,-ROOM_D/2+0.4); addCandle(1,-ROOM_D/2+0.4);
+
+// ─── FURNITURE ───
+// Low table
+const tableTop = new THREE.Mesh(new THREE.BoxGeometry(2,0.08,1.2), woodMat);
+tableTop.position.set(0,0.45,2); scene.add(tableTop);
+for(let x of[-0.85,0.85]) for(let z of[-0.5,0.5]){
+  const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08,0.4,0.08), woodMat);
+  leg.position.set(x,0.22,2+z); scene.add(leg);
+}
+
+// Cushions
+function addCushion(x,y,z,w,d,color){
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,0.12,d), new THREE.MeshLambertMaterial({color}));
+  mesh.position.set(x,y,z); scene.add(mesh);
+}
+addCushion(-0.6,0.09,3,0.6,0.6,0x8b1a1a);
+addCushion(0.6,0.09,3,0.6,0.6,0xc8960c);
+addCushion(0,0.09,1.1,0.6,0.6,0x1a5c2a);
+
+// Decorative vase
+function addVase(x,z){
+  const bottom = new THREE.Mesh(new THREE.CylinderGeometry(0.1,0.08,0.3,8), new THREE.MeshLambertMaterial({color:0x1a5c8b}));
+  bottom.position.set(x,0.15,z); scene.add(bottom);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.14,8,8), new THREE.MeshLambertMaterial({color:0x2a7cbf}));
+  belly.position.set(x,0.35,z); scene.add(belly);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.1,0.15,8), new THREE.MeshLambertMaterial({color:0x1a5c8b}));
+  neck.position.set(x,0.55,z); scene.add(neck);
+}
+addVase(-4.2,-4); addVase(4.2,-4);
+
+// Thai window
+function addWindow(x,z,ry){
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.5,1.5,0.1), woodMat);
+  frame.position.set(x,2.2,z); frame.rotation.y=ry; scene.add(frame);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.2,1.2),
+    new THREE.MeshLambertMaterial({color:0x88aacc,transparent:true,opacity:0.3,side:THREE.DoubleSide}));
+  glass.position.set(x+(ry===0?0:0.01),2.2,z+(ry===0?0.01:0)); glass.rotation.y=ry; scene.add(glass);
+  // cross bar
+  const bar1 = new THREE.Mesh(new THREE.BoxGeometry(1.2,0.06,0.08), woodMat);
+  bar1.position.set(x,2.2,z+(ry===0?0.06:0)); bar1.rotation.y=ry; scene.add(bar1);
+}
+addWindow(-4.95,-2,Math.PI/2); addWindow(-4.95,2,Math.PI/2);
+addWindow(4.95,-2,-Math.PI/2); addWindow(4.95,2,-Math.PI/2);
+
+// Wall paintings / framed art placeholders
+function addFrame(x,y,z,ry,label){
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.8,1.2,0.06), goldMat);
+  frame.position.set(x,y,z); frame.rotation.y=ry; scene.add(frame);
+  const inner = new THREE.Mesh(new THREE.PlaneGeometry(1.5,1),
+    new THREE.MeshLambertMaterial({color:0x2a1a05}));
+  const off = 0.04;
+  inner.position.set(x+(ry===Math.PI/2?off:(ry===-Math.PI/2?-off:0)), y,
+                     z+(ry===0?off:(ry===Math.PI?-off:0)));
+  inner.rotation.y=ry; scene.add(inner);
+}
+addFrame(-4.92,2.2,-1,Math.PI/2);
+addFrame(-4.92,2.2,1,Math.PI/2);
+addFrame(4.92,2.2,-1,-Math.PI/2);
+addFrame(0,2.2,-ROOM_D/2+0.06,0);
+
+// Door frame
+const doorFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.15,2.6,0.15), woodMat);
+doorFrameL.position.set(-1,1.3,ROOM_D/2); scene.add(doorFrameL);
+const doorFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.15,2.6,0.15), woodMat);
+doorFrameR.position.set(1,1.3,ROOM_D/2); scene.add(doorFrameR);
+const doorTop = new THREE.Mesh(new THREE.BoxGeometry(2.3,0.18,0.15), woodMat);
+doorTop.position.set(0,2.65,ROOM_D/2); scene.add(doorTop);
+
+// Decorative border around door
+const doorGold = new THREE.Mesh(new THREE.BoxGeometry(2.5,0.12,0.05), goldMat);
+doorGold.position.set(0,2.75,ROOM_D/2); scene.add(doorGold);
+
+// Thai spirit house outside (decorative)
+const spiritBase = new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.15,2.5,6), woodMat);
+spiritBase.position.set(3,1.25,ROOM_D/2+1.5); scene.add(spiritBase);
+const spiritHouse = new THREE.Mesh(new THREE.BoxGeometry(0.8,0.6,0.8), woodMat);
+spiritHouse.position.set(3,2.8,ROOM_D/2+1.5); scene.add(spiritHouse);
+const spiritRoof = new THREE.Mesh(new THREE.ConeGeometry(0.65,0.6,4), roofMat);
+spiritRoof.position.set(3,3.4,ROOM_D/2+1.5); spiritRoof.rotation.y=Math.PI/4; scene.add(spiritRoof);
+
+// Outside ground
+const outsideFloor = new THREE.Mesh(new THREE.PlaneGeometry(30,30),
+  new THREE.MeshLambertMaterial({color:0x2a4a1a}));
+outsideFloor.rotation.x=-Math.PI/2; outsideFloor.position.y=-0.01;
+scene.add(outsideFloor);
+
+// Trees (simple)
+function addTree(x,z){
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.18,2,6),
+    new THREE.MeshLambertMaterial({color:0x5c3a1a}));
+  trunk.position.set(x,1,z); scene.add(trunk);
+  const leaves = new THREE.Mesh(new THREE.SphereGeometry(1.2,8,6),
+    new THREE.MeshLambertMaterial({color:0x1a5c1a}));
+  leaves.position.set(x,2.8,z); scene.add(leaves);
+}
+for(let i=0;i<8;i++){
+  addTree(-8+Math.random()*3, ROOM_D/2+2+Math.random()*5);
+  addTree(6+Math.random()*3, -ROOM_D/2+Math.random()*15);
+}
+
+// ─────────────────────────────────────────────
+// LIGHTING
+// ─────────────────────────────────────────────
+// Ambient warm
+scene.add(new THREE.AmbientLight(0x3d2010, 0.8));
+
+// Main overhead lamp
+const mainLight = new THREE.PointLight(0xffd090, 1.5, 20);
+mainLight.position.set(0,3.5,0); mainLight.castShadow=true;
+scene.add(mainLight);
+
+// Lamp mesh
+const lampGeo = new THREE.SphereGeometry(0.2,8,8);
+const lampMat = new THREE.MeshBasicMaterial({color:0xffe080});
+const lampMesh = new THREE.Mesh(lampGeo, lampMat);
+lampMesh.position.set(0,3.6,0); scene.add(lampMesh);
+// Chain
+const chainGeo = new THREE.CylinderGeometry(0.02,0.02,0.4,4);
+const chain = new THREE.Mesh(chainGeo, goldMat);
+chain.position.set(0,3.9,0); scene.add(chain);
+
+// Candle lights
+const candleL1 = new THREE.PointLight(0xff8800,0.6,3);
+candleL1.position.set(-1,2.4,-ROOM_D/2+0.4); scene.add(candleL1);
+const candleL2 = new THREE.PointLight(0xff8800,0.6,3);
+candleL2.position.set(1,2.4,-ROOM_D/2+0.4); scene.add(candleL2);
+
+// Moonlight from outside
+const moon = new THREE.DirectionalLight(0x8090c8,0.4);
+moon.position.set(5,10,8); moon.castShadow=true; scene.add(moon);
+
+// ─────────────────────────────────────────────
+// PLAYER CONTROLS
+// ─────────────────────────────────────────────
+let yaw=Math.PI, pitch=0;
+const keys={};
+let isLocked=false;
+let candleFlicker=0;
+
+document.addEventListener('keydown', e=>{ keys[e.code]=true; });
+document.addEventListener('keyup',   e=>{ keys[e.code]=false; });
+
+// Pointer lock
+renderer.domElement.addEventListener('click', ()=>{
+  if(!document.getElementById('upload-panel').classList.contains('open'))
+    renderer.domElement.requestPointerLock();
+});
+document.addEventListener('pointerlockchange', ()=>{
+  isLocked = document.pointerLockElement === renderer.domElement;
+});
+document.addEventListener('mousemove', e=>{
+  if(!isLocked) return;
+  yaw   -= e.movementX * 0.002;
+  pitch -= e.movementY * 0.002;
+  pitch = Math.max(-0.8, Math.min(0.8, pitch));
+});
+
+function updatePlayer(dt){
+  const speed = 4;
+  const dir = new THREE.Vector3();
+  const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+  const right   = new THREE.Vector3( Math.cos(yaw), 0, -Math.sin(yaw));
+
+  if(keys['KeyW']||keys['ArrowUp'])   dir.addScaledVector(forward,  speed*dt);
+  if(keys['KeyS']||keys['ArrowDown']) dir.addScaledVector(forward, -speed*dt);
+  if(keys['KeyA']||keys['ArrowLeft']) dir.addScaledVector(right,   -speed*dt);
+  if(keys['KeyD']||keys['ArrowRight'])dir.addScaledVector(right,    speed*dt);
+
+  camera.position.add(dir);
+  // clamp inside room + outside
+  camera.position.x = Math.max(-ROOM_W/2+0.4, Math.min(ROOM_W/2-0.4, camera.position.x));
+  camera.position.y = 1.7;
+  camera.position.z = Math.max(-ROOM_D/2+0.4, Math.min(ROOM_D+3, camera.position.z));
+
+  camera.rotation.order='YXZ';
+  camera.rotation.y=yaw; camera.rotation.x=pitch;
+}
+
+// ─────────────────────────────────────────────
+// MINIMAP
+// ─────────────────────────────────────────────
+const mmCanvas = document.getElementById('minimap-canvas');
+const mmCtx = mmCanvas.getContext('2d');
+function drawMinimap(){
+  mmCtx.clearRect(0,0,120,120);
+  mmCtx.fillStyle='rgba(20,10,0,0.8)'; mmCtx.fillRect(0,0,120,120);
+  // room
+  mmCtx.strokeStyle='#c8960c'; mmCtx.lineWidth=1.5;
+  const sx=6, sy=3, scale=10;
+  mmCtx.strokeRect(sx,sy, ROOM_W*scale, ROOM_D*scale);
+  // player
+  const px = sx + (camera.position.x+ROOM_W/2)*scale;
+  const pz = sy + (camera.position.z+ROOM_D/2)*scale;
+  mmCtx.fillStyle='#f5d87a';
+  mmCtx.beginPath(); mmCtx.arc(px,pz,3,0,Math.PI*2); mmCtx.fill();
+  // direction
+  mmCtx.strokeStyle='#f5d87a'; mmCtx.lineWidth=1.5;
+  mmCtx.beginPath(); mmCtx.moveTo(px,pz);
+  mmCtx.lineTo(px-Math.sin(yaw)*10, pz-Math.cos(yaw)*10); mmCtx.stroke();
+}
+
+// ─────────────────────────────────────────────
+// UPLOAD SYSTEM
+// ─────────────────────────────────────────────
+let selectedSurface = 'wall_north';
+
+function togglePanel(){
+  const p = document.getElementById('upload-panel');
+  p.classList.toggle('open');
+  if(p.classList.contains('open') && isLocked) document.exitPointerLock();
+}
+function selectSurface(name){
+  selectedSurface = name;
+  document.querySelectorAll('.surface-btn').forEach(b=>b.classList.remove('selected'));
+  const map={'wall_north':'btn-wall-n','wall_east':'btn-wall-e','wall_west':'btn-wall-w',
+             'floor':'btn-floor','altar':'btn-altar'};
+  if(map[name]) document.getElementById(map[name]).classList.add('selected');
+}
+
+function handleFileUpload(event){
+  const file = event.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = e=>{
+    const img = new Image();
+    img.onload = ()=>{
+      const tex = new THREE.Texture(img);
+      tex.needsUpdate = true;
+      const mat = surfaceMaterials[selectedSurface];
+      if(mat){
+        mat.map = tex; mat.needsUpdate = true;
+        document.getElementById('status-msg').textContent = '✅ อัปโหลดสำเร็จ!';
+        setTimeout(()=>document.getElementById('status-msg').textContent='',2500);
+      }
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+  event.target.value='';
+}
+
+// Drag & drop
+const dropZone = document.querySelector('.upload-drop');
+dropZone.addEventListener('dragover', e=>{ e.preventDefault(); dropZone.style.borderColor='#f5d87a'; });
+dropZone.addEventListener('dragleave',()=>{ dropZone.style.borderColor='#c8960c66'; });
+dropZone.addEventListener('drop',e=>{
+  e.preventDefault(); dropZone.style.borderColor='#c8960c66';
+  const file=e.dataTransfer.files[0];
+  if(file&&file.type.startsWith('image/')){
+    const dt=new DataTransfer(); dt.items.add(file);
+    document.getElementById('file-input').files=dt.files;
+    handleFileUpload({target:{files:dt.files,value:''}});
+  }
+});
+
+// ─────────────────────────────────────────────
+// RESIZE
+// ─────────────────────────────────────────────
+window.addEventListener('resize', ()=>{
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ─────────────────────────────────────────────
+// ANIMATE
+// ─────────────────────────────────────────────
+let last=0;
+function animate(ts){
+  requestAnimationFrame(animate);
+  const dt = Math.min((ts-last)/1000, 0.05);
+  last=ts;
+
+  updatePlayer(dt);
+
+  // Candle flicker
+  candleFlicker+=dt*3;
+  const flick = 0.5+0.5*Math.sin(candleFlicker*7)+0.3*Math.sin(candleFlicker*13);
+  candleL1.intensity = 0.4+flick*0.4;
+  candleL2.intensity = 0.3+flick*0.45;
+  lampMesh.material.color.setRGB(1,0.88+Math.sin(candleFlicker)*0.05,0.4);
+  mainLight.intensity = 1.3+Math.sin(candleFlicker*0.8)*0.15;
+
+  drawMinimap();
+  renderer.render(scene, camera);
+}
+animate(0);
+</script>
+</body>
+</html>
